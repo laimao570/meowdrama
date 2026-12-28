@@ -368,22 +368,33 @@ struct HGBottomCapsule: View {
                     if expanded || showLayoutMenu { collapse() }
                 }
                 if dragArmed {
-                    dragOffset = clampedOffset(CGSize(width: v.translation.width - dragGrab.width,
-                                                      height: v.translation.height - dragGrab.height))
+                    // Meowdeo 已验证跟手换算：阈值滞后指数衰减，拖远后 1:1；直写关动画事务
+                    var tx = Transaction(); tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        dragOffset = clampedOffset(CGSize(width: Self.effective(v.translation.width),
+                                                          height: Self.effective(v.translation.height)))
+                    }
                 }
             }
             .onEnded { v in
                 let held = pressStart.map { Date().timeIntervalSince($0) } ?? 0
                 pressStart = nil
                 if dragArmed {
-                    snap(predicted: CGSize(width: v.predictedEndTranslation.width - dragGrab.width,
-                                           height: v.predictedEndTranslation.height - dragGrab.height))
+                    snap(predicted: CGSize(width: Self.effective(v.predictedEndTranslation.width),
+                                           height: Self.effective(v.predictedEndTranslation.height)))
                 } else if held < 0.35 {
                     handleLayoutTap()
                 }
                 dragArmed = false
                 dragGrab = .zero
             }
+    }
+
+    /// 过阈值有效位移（Meowdeo DYDragFollow 同款）：起步连续不跳，滞后指数衰减，拖远 1:1
+    private static func effective(_ t: CGFloat, threshold: CGFloat = 6) -> CGFloat {
+        let a = abs(t); guard a > threshold else { return 0 }
+        let lag = threshold * CGFloat(exp(-Double(a - threshold) / 24))
+        return (t < 0 ? -1 : 1) * (a - lag)
     }
 
     /// 拖动时把键中心夹在屏幕内（四边留边距，不出屏）
