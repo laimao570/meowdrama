@@ -6,23 +6,21 @@ enum HGSplash {
 }
 
 /// 开屏动画：猫系列统一一套（与猫抖 DDLaunchSplash 同风格/时长/节奏）——
-/// 蓝底 #1A6EE0 + App 图标原图入场汇聚后只抖一下，
-/// 「Meowdrama / 刷短剧也有很多种方式」随后浮现，整体上移淡出露出已在加载的首页。
+/// 深蓝底 #1B2F5D + 透明底图标轻晃一次（与 Meowdeo DDLaunchSplash 图标 96、标题 34、间距、动画时长一模一样，无进度线），
+/// 「Meowdrama / 喵的短剧」随后浮现，整体上移淡出露出已在加载的首页。
 /// 纯 overlay 盖在已启动的首页上，不挡数据加载；点按任意处立即跳过。
 /// 单独回退：删本文件 + HGRootView 里 overlay 一段即可，其余功能不受影响。
 struct HGSplashView: View {
     let dismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var appeared = false
-    @State private var shakeX: CGFloat = 0
+    @State private var angle: Double = 0
+    @State private var scale: CGFloat = 0.92
     @State private var exiting = false
     @State private var finished = false
 
-    /// 猫系列品牌蓝，与 AppIcon 底色同色，图标方形图边缘无缝融入。
+    /// 猫系列深蓝，与 Meowdeo 开屏底一致。
     private let brandBlue = Color(red: 27 / 255, green: 47 / 255, blue: 93 / 255) // #1B2F5D
-    /// AppIcon 图形浅蓝错位影同色，用作分隔线两端。
-    private let lightBlue = Color(red: 169 / 255, green: 214 / 255, blue: 255 / 255) // #A9D6FF
 
     var body: some View {
         ZStack {
@@ -30,85 +28,76 @@ struct HGSplashView: View {
 
             // 图标与两行文字共用同一条竖直中轴：整组按全屏（含安全区外）
             // 精确居中，不被刘海/底部横条的安全区差把中心顶偏。
-            VStack(alignment: .center, spacing: 30) {
+            VStack(alignment: .center, spacing: 18) {
                 logo
-                VStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .center, spacing: 6) {
                     Text("Meowdrama")
-                        .font(.system(size: 36, weight: .heavy))
+                        .font(.system(size: 34, weight: .bold))
                         .tracking(2)
                         // tracking 会在末字后也留一份间距，补回一半，
                         // 否则字面中心比中轴偏左 1pt。
                         .offset(x: 1)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.white)
-                    Capsule()
-                        .fill(LinearGradient(colors: [lightBlue, .white, lightBlue],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: appeared ? 72 : 8, height: 3)
-                    Text("刷短剧也有很多种方式")
-                        .font(.system(size: 17, weight: .medium))
+                    Text("喵的短剧")
+                        .font(.subheadline)
                         .tracking(3)
                         .offset(x: 1.5)
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(.white.opacity(0.82))
+                        .foregroundStyle(.white.opacity(0.85))
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .ignoresSafeArea()
-            .offset(x: shakeX, y: exiting ? -24 : 0)
-            .scaleEffect(exiting ? 1.04 : 1)
             .opacity(exiting ? 0 : 1)
         }
         .contentShape(Rectangle())
         .onTapGesture { finish() }
         .statusBarHidden(true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Meowdrama，刷短剧也有很多种方式")
+        .accessibilityLabel("Meowdrama，喵的短剧")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("点按跳过开屏")
         .accessibilityIdentifier("hg.splash")
         .task { await play() }
     }
 
-    /// App 图标原图（AppLogo 底色即 #1A6EE0）：白图形 + 浅蓝/深蓝错位影，
-    /// 与开屏底同色无缝；入场由小放大浮现。
+    /// 透明底图标（SplashLogo）：不露方形底边，与 Meowdeo 同为 96×96。
     private var logo: some View {
-        Image("AppLogo")
+        Image("SplashLogo")
             .resizable()
             .scaledToFit()
-            .frame(width: 168, height: 168)
-            .scaleEffect(appeared ? 1 : 0.82)
-            .opacity(appeared ? 1 : 0)
+            .frame(width: 96, height: 96)
+            .rotationEffect(.degrees(angle))
+            .scaleEffect(scale)
             .accessibilityHidden(true)
     }
 
     private func play() async {
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.78)) {
-            appeared = true
-        }
-        try? await Task.sleep(for: .milliseconds(reduceMotion ? 650 : 540))
-        guard !finished else { return }
         if !reduceMotion {
-            // 真的就抖一下：一组衰减横移后停稳，不循环。
-            for x: CGFloat in [-7, 6, -4, 2, 0] {
-                withAnimation(.linear(duration: 0.045)) { shakeX = x }
-                try? await Task.sleep(for: .milliseconds(45))
-                guard !finished else { return }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.45)) {
+                angle = 6
+                scale = 1
             }
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !finished else { return }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.5)) { angle = 0 }
+            try? await Task.sleep(for: .milliseconds(520))
+        } else {
+            scale = 1
+            try? await Task.sleep(for: .milliseconds(700))
         }
-        try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 620))
+        guard !finished else { return }
         finish()
     }
 
     private func finish() {
         guard !finished else { return }
         finished = true
-        withAnimation(.easeIn(duration: 0.32)) { exiting = true }
+        withAnimation(.easeOut(duration: 0.25)) { exiting = true }
         Task {
-            try? await Task.sleep(for: .milliseconds(340))
+            try? await Task.sleep(for: .milliseconds(260))
             dismiss()
         }
     }
