@@ -1,4 +1,4 @@
-# 猫果未签名 IPA 编译（手动触发；本地备好，未经批准不推送、不触发）
+# Meowdrama未签名 IPA 编译（手动触发；本地备好，未经批准不推送、不触发）
 # 基于 project.yml 只读审查：XcodeGen 生成 HongGuo 工程，core/ 用 Node 打包 JS 核心（preBuildScript 也会在有 node_modules 时打包），
 # Vendor/lvguo 静态库随仓库提供。代码用了 iOS 27 API，必须 xcode-27（Intel+Xcode 26.6 编不过，run #22 已验证）。Swift 包 openhongguo 0.4.2-kx.1 播放兜底。
 name: Build IPA
@@ -9,7 +9,7 @@ on:
       version:
         description: "版本号（IPA 文件名用，须与 project.yml MARKETING_VERSION 一致）"
         required: true
-        default: "1.1.2"
+        default: "1.1.3"
 
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
           mkdir -p Payload
           cp -R "$APP" Payload/
-          IPA="maoguo-${VERSION}-unsigned.ipa"
+          IPA="Meowdrama-${VERSION}-unsigned.ipa"
           zip -qry "$IPA" Payload
           ls -lh "$IPA"
           shasum -a 256 "$IPA"
@@ -82,6 +82,6 @@ jobs:
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: maoguo-${{ inputs.version }}-unsigned-ipa
-          path: maoguo-${{ inputs.version }}-unsigned.ipa
+          name: Meowdrama-${{ inputs.version }}-unsigned-ipa
+          path: Meowdrama-${{ inputs.version }}-unsigned.ipa
           if-no-files-found: error
