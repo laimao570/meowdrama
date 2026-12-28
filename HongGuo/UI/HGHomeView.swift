@@ -2,7 +2,7 @@ import SwiftUI
 import CoreImage
 import UIKit
 
-// 猫果首页：顶部「logo + 猫果」+ 右侧搜索圆键 + 真实分区行（全部 / 真人剧 / 漫剧 / AI剧 / 系列剧 / 西饭 / 河马），
+// Meowdrama首页：顶部「logo + Meowdrama」+ 右侧搜索圆键 + 真实分区行（全部 / 真人剧 / 漫剧 / AI剧 / 系列剧 / 西饭 / 河马），
 // 滚动后顶栏垫磨砂；三布局共用同一份分区与榜单数据，只换排版（底部胶囊「布局」键或「我的 → 设置 → 首页布局」切换）：
 // 布局一（默认）常规推荐横幅 + 一行一类左右滑；布局二双列网格；布局三大卡纵列。三布局共用同一顶栏/分区行。
 // 数据来自红果平台接口（非官方），滑到哪行才拉哪行；颜色跟随系统统一全浅或全深。
@@ -230,7 +230,7 @@ struct HGHomeView: View {
             HStack(spacing: 10) {
                 Image("AppLogo").resizable().scaledToFit().frame(height: 30)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(zoneName ?? "猫果").font(.system(size: 28, weight: .bold)).foregroundStyle(HGTheme.textPrimary)
+                Text(zoneName ?? "Meowdrama").font(.system(size: 28, weight: .bold)).foregroundStyle(HGTheme.textPrimary)
                 Spacer(minLength: 8)
                 // 右侧搜索圆键：清透玻璃独立轮廓，点了去搜索页（功能不变）
                 Button { HGRootRouter.shared.go(.search) } label: {

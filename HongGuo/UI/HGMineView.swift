@@ -566,7 +566,7 @@ struct HGPhoneLogin: View {
                 .buttonStyle(.borderedProminent).tint(HGTheme.accent)
                 .disabled(busy || sentAt == nil || code.count < 4)
                 .accessibilityIdentifier("hg.login.submit")
-                Text("验证码由红果发到你的手机，猫果只转交给红果登录，不保存手机号。")
+                Text("验证码由红果发到你的手机，Meowdrama只转交给红果登录，不保存手机号。")
                     .font(.caption2).foregroundStyle(HGTheme.textTertiary).multilineTextAlignment(.center)
             }
             if let message { Text(message).font(.footnote).foregroundStyle(HGTheme.textSecondary).multilineTextAlignment(.center) }
@@ -804,7 +804,7 @@ struct HGBrandFooter: View {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .accessibilityHidden(true)
-            Text("猫果").font(.headline).foregroundStyle(HGTheme.textPrimary)
+            Text("Meowdrama").font(.headline).foregroundStyle(HGTheme.textPrimary)
             Text("原生 SwiftUI 的红果短剧客户端，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。开源免费，非官方。")
                 .font(.caption).foregroundStyle(HGTheme.textSecondary)
                 .multilineTextAlignment(.center)

@@ -7,7 +7,7 @@ enum HGSplash {
 
 /// 开屏动画：猫系列统一一套（与猫抖 DDLaunchSplash 同风格/时长/节奏）——
 /// 蓝底 #1A6EE0 + App 图标原图入场汇聚后只抖一下，
-/// 「猫果 / 刷短剧也有很多种方式」随后浮现，整体上移淡出露出已在加载的首页。
+/// 「Meowdrama / 刷短剧也有很多种方式」随后浮现，整体上移淡出露出已在加载的首页。
 /// 纯 overlay 盖在已启动的首页上，不挡数据加载；点按任意处立即跳过。
 /// 单独回退：删本文件 + HGRootView 里 overlay 一段即可，其余功能不受影响。
 struct HGSplashView: View {
@@ -20,7 +20,7 @@ struct HGSplashView: View {
     @State private var finished = false
 
     /// 猫系列品牌蓝，与 AppIcon 底色同色，图标方形图边缘无缝融入。
-    private let brandBlue = Color(red: 26 / 255, green: 110 / 255, blue: 224 / 255) // #1A6EE0
+    private let brandBlue = Color(red: 27 / 255, green: 47 / 255, blue: 93 / 255) // #1B2F5D
     /// AppIcon 图形浅蓝错位影同色，用作分隔线两端。
     private let lightBlue = Color(red: 169 / 255, green: 214 / 255, blue: 255 / 255) // #A9D6FF
 
@@ -33,8 +33,8 @@ struct HGSplashView: View {
             VStack(alignment: .center, spacing: 30) {
                 logo
                 VStack(alignment: .center, spacing: 12) {
-                    Text("猫果")
-                        .font(.system(size: 42, weight: .heavy))
+                    Text("Meowdrama")
+                        .font(.system(size: 36, weight: .heavy))
                         .tracking(2)
                         // tracking 会在末字后也留一份间距，补回一半，
                         // 否则字面中心比中轴偏左 1pt。
@@ -66,7 +66,7 @@ struct HGSplashView: View {
         .onTapGesture { finish() }
         .statusBarHidden(true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("猫果，刷短剧也有很多种方式")
+        .accessibilityLabel("Meowdrama，刷短剧也有很多种方式")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("点按跳过开屏")
         .accessibilityIdentifier("hg.splash")
