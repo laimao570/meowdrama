@@ -106,7 +106,7 @@ extension HGSigner {
         return c
     }
 
-    /// 用签名服务取播放地址，映射成猫果 HGSource。失败抛错，调用方退回原错误。
+    /// 用签名服务取播放地址，映射成Meowdrama HGSource。失败抛错，调用方退回原错误。
     static func source(_ vid: String) async throws -> HGSource {
         let r = try await client().resolvePlayback(vid)
         let pb = r.playback
