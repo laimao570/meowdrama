@@ -983,6 +983,31 @@ final class HGPlaybackSession {
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(effectiveRate) : 0,
         ]
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        // 封面：此前从没设 artwork，灵动岛/锁屏只能显示空白块。剧封面经图片缓存取图，
+        // 内存命中同步带上，未命中异步下载后刷新（换剧时按 URL 对齐，旧图不串）。
+        if let url = series.coverURL {
+            if artworkURL == url, let artwork {
+                info[MPMediaItemPropertyArtwork] = artwork
+            } else if let img = HGImageCache.shared.cached(url) {
+                let art = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                artwork = art; artworkURL = url
+                info[MPMediaItemPropertyArtwork] = art
+            } else if artworkLoadingURL != url {
+                artworkLoadingURL = url
+                Task { @MainActor [weak self] in
+                    guard let self, let img = await HGImageCache.shared.image(url) else { return }
+                    guard self.series.coverURL == url else { return }
+                    self.artwork = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                    self.artworkURL = url
+                    self.artworkLoadingURL = nil
+                    self.updateNowPlaying()
+                }
+            }
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
+
+    private var artwork: MPMediaItemArtwork?
+    private var artworkURL: URL?
+    private var artworkLoadingURL: URL?
 }
