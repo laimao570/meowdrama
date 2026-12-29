@@ -65,9 +65,10 @@ struct HGPlayerScreen: View {
     @AppStorage("hg.orb.dy") private var orbDY = 0.0
     @State private var fanExpanded = false
     @State private var fanHighlight: Int?
-    @State private var orbDrag = CGSize.zero
-    @State private var orbGrab = CGSize.zero // 起拖时手指已走位移，扣除后 1:1 跟手不跳变
-    @State private var orbFinger: CGSize?
+    /// 拖动位移/手指位置独立模型：手指每动一下只更新这一小块，播放页整页
+    /// （视频层/弹幕/信息/扇形项）不跟着重算——旧写法 orbDrag/orbFinger 是
+    /// 本页 @State，每帧整页重建，是跳动卡顿的根源之一（同胶囊 HGCapsuleDragModel）。
+    @State private var orbModel = HGOrbDragModel()
     @State private var orbPressing = false
     @State private var orbMoved = false
     @State private var orbWasExpanded = false
@@ -640,13 +641,21 @@ struct HGPlayerScreen: View {
         CGPoint(x: size.width - 48, y: size.height - max(safeBottom, 18) - 118)
     }
 
-    /// 圆圈当前中心：默认锚点 + 记住的偏移 + 本次拖动，钳在屏内且扇形四项不出屏
+    /// 圆圈静止中心：默认锚点 + 记住的偏移，钳在屏内且扇形四项不出屏。
+    /// 本次拖动不进这里——只叠 .offset 变换（HGOrbOffset），不走 .position 布局通道。
     private func orbCenter(_ size: CGSize) -> CGPoint {
         let d = orbDefaultCenter(size)
-        let x = min(max(d.x + CGFloat(orbDX) + orbDrag.width, 44), max(44, size.width - 44))
+        let x = min(max(d.x + CGFloat(orbDX), 44), max(44, size.width - 44))
         let top = safeTop + 104, bottom = size.height - max(safeBottom, 18) - 104
-        let y = bottom > top ? min(max(d.y + CGFloat(orbDY) + orbDrag.height, top), bottom) : size.height / 2
+        let y = bottom > top ? min(max(d.y + CGFloat(orbDY), top), bottom) : size.height / 2
         return CGPoint(x: x, y: y)
+    }
+
+    /// 拖动目标中心钳制：手指坐标直跟，只在屏边钳住（扇形四项不出屏的边距同静止）
+    private func orbClamped(_ c: CGPoint, size: CGSize) -> CGPoint {
+        let top = safeTop + 104, bottom = size.height - max(safeBottom, 18) - 104
+        return CGPoint(x: min(max(c.x, 44), max(44, size.width - 44)),
+                       y: bottom > top ? min(max(c.y, top), bottom) : size.height / 2)
     }
 
     /// 扇形四项的偏移：角度 90 / 150 / 210 / 270（90 = 正上方，逆时针半包围），半径 74；
@@ -681,12 +690,18 @@ struct HGPlayerScreen: View {
 
     private func orbLayer(size: CGSize) -> some View {
         let center = orbCenter(size)
-        return ZStack {
-            ForEach(Array(fanItems.enumerated()), id: \.offset) { i, item in
-                fanItemView(i, item, center: center, size: size)
+        return HGOrbOffset(model: orbModel) {
+            ZStack {
+                // 扇形项只在展开时挂载：旧写法四项常驻 opacity 0，四个
+                // ultraThinMaterial 每帧跟着拖动重绘背板。退场立即消失不拖尾巴。
+                if fanExpanded {
+                    ForEach(Array(fanItems.enumerated()), id: \.offset) { i, item in
+                        fanItemView(i, item, center: center, size: size)
+                    }
+                }
+                orbView(size: size).position(center)
             }
-            orbView(size: size).position(center)
-                .transaction { tr in if orbMoved { tr.disablesAnimations = true } } // 移位拖动 1:1 跟手
+            .frame(width: size.width, height: size.height)
         }
         .frame(width: size.width, height: size.height)
         .accessibilityElement(children: .contain)
@@ -696,39 +711,18 @@ struct HGPlayerScreen: View {
 
     private func fanItemView(_ i: Int, _ item: FanItem, center: CGPoint, size: CGSize) -> some View {
         let off = fanOffset(i, center: center, size: size)
-        let highlighted = fanHighlight == i
-        // 牵引：高亮项朝手指方向被拉一小段
-        var pull = CGSize.zero
-        if highlighted, let f = orbFinger {
-            let dx = f.width - off.width, dy = f.height - off.height
-            let len = max(hypot(dx, dy), 1)
-            pull = CGSize(width: dx / len * 8, height: dy / len * 8)
+        return HGFanItemView(icon: item.icon, text: item.text, tint: item.tint,
+                             highlighted: fanHighlight == i, model: orbModel, fanOffset: off) {
+            fanAction(i)
         }
-        return Button { fanAction(i) } label: {
-            VStack(spacing: 1) {
-                Image(systemName: item.icon).font(.system(size: 20, weight: .medium))
-                Text(item.text).font(.caption2.weight(.medium)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .foregroundStyle(highlighted ? Color.black : item.tint)
-            .frame(width: 54, height: 54)
-            .background {
-                if highlighted { Circle().fill(Color.white) }
-                else { Circle().fill(.ultraThinMaterial).overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 0.5)) }
-            }
-            .contentShape(Circle())
-            .ddMediaLabelShadow()
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(fanExpanded)
-        .scaleEffect(fanExpanded ? (highlighted ? 1.18 : 1) : 0.4)
-        .opacity(fanExpanded ? 1 : 0)
-        .animation(.spring(response: 0.38, dampingFraction: 0.72).delay(fanExpanded ? Double(i) * 0.045 : 0),
-                   value: fanExpanded)
+        .scaleEffect(fanHighlight == i ? 1.18 : 1)
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: fanHighlight)
-        // 位置放在动画修饰之后：牵引偏移即时跟手指，不被弹簧插值拖滞后（展开/高亮的缩放仍有动画）
-        .position(x: center.x + (fanExpanded ? off.width + pull.width : 0),
-                  y: center.y + (fanExpanded ? off.height + pull.height : 0))
+        .position(x: center.x + off.width, y: center.y + off.height)
+        // 入场从圆圈后依次弹出，退场立即消失（拖动开始不留淡出尾巴）
+        .transition(.asymmetric(
+            insertion: .offset(x: -off.width, y: -off.height).combined(with: .opacity)
+                .animation(.spring(response: 0.38, dampingFraction: 0.72).delay(Double(i) * 0.045)),
+            removal: .identity))
         .accessibilityIdentifier(item.id)
         .accessibilityLabel(item.label)
     }
@@ -737,7 +731,7 @@ struct HGPlayerScreen: View {
     private func orbView(size: CGSize) -> some View {
         let title = session.series.series_title.trimmingCharacters(in: .whitespaces)
         return ZStack {
-            HGRainbowRing(session: session, seeking: seeking, seekPreview: seekPreview)
+            HGRainbowRing(session: session, seeking: seeking, seekPreview: seekPreview, dragModel: orbModel)
                 .frame(width: 68, height: 68)
             Color.clear.frame(width: 54, height: 54)
                 .overlay {
@@ -766,59 +760,79 @@ struct HGPlayerScreen: View {
         .accessibilityAction { if fanExpanded { collapseFan() } else { withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) { fanExpanded = true }; scheduleFanAutoCollapse() } }
     }
 
-    /// 圆圈手势：移动超过 6pt 立即移位跟手（扣除阈值不跳变）并记住；静止长按 0.15s = 扇形展开，
-    /// 展开后滑到一项高亮、松手触发并收回；松手时没滑到项则保持展开，可点选，点圆圈收回，
-    /// 3 秒无操作自动回收（手指按着/滑动中不计时）。
+    /// 圆圈手势（重写）：全局坐标 + 手指坐标直跟。
+    /// 旧写法三大病：① DragGesture 默认本地坐标，圆圈一动坐标系跟着动，
+    /// translation 自己跟自己打架 → 跳动/消失（视频实证）；② 起拖扣除已走
+    /// 位移，恒定落后手指一截；③ 长按 0.15s 计时与拖动抢，慢起步先展开
+    /// 扇形、圆圈停住改控高亮。现在：minimumDistance 0 全局坐标，目标中心
+    /// = 起按中心 + 手指全局位移，第一像素就 1:1 跟（只在屏边钳）；
+    /// 移动 >4pt 立即取消长按、这次是拖动，长按只认静止按住；扇形展开后
+    /// 圆圈锁定、手指滑选高亮（原行为不变）。位移只写 orbModel、关动画事务。
     private func orbGesture(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { v in
                 if !orbPressing {
-                    // 手指按下（按着/滑动中）不计时，取消自动回收
                     fanAutoCollapseTask?.cancel(); fanAutoCollapseTask = nil
                     orbPressing = true; orbMoved = false; orbExpandedThisPress = false
                     orbWasExpanded = fanExpanded
+                    orbModel.begin(center: orbCenter(size), finger: v.startLocation)
                     if !fanExpanded {
                         orbPressTask?.cancel()
                         orbPressTask = Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(150))
-                            guard !Task.isCancelled, orbPressing, !orbMoved, !fanExpanded else { return }
+                            // 静止长按才展开：手指已移动（拖动）绝不抢
+                            guard !Task.isCancelled, orbPressing, !orbMoved, !fanExpanded,
+                                  hypot(orbModel.finger.width, orbModel.finger.height) <= 4 else { return }
                             orbExpandedThisPress = true
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            orbModel.setOffset(.zero) // 展开回静止中心，扇形绕它展开
                             withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) { fanExpanded = true }
-                            if let f = orbFinger { updateFanHighlight(f, size: size) }
+                            updateFanHighlight(orbModel.finger, size: size)
                         }
                     }
                 }
-                orbFinger = v.translation
+                orbModel.setFinger(v.translation)
                 if fanExpanded {
                     updateFanHighlight(v.translation, size: size)
-                } else if orbMoved || hypot(v.translation.width, v.translation.height) > 6 {
-                    // 先拖动了：取消长按展开，这次是移位；起拖扣除已走位移，之后 1:1 跟手指
-                    if !orbMoved { orbGrab = v.translation }
-                    orbMoved = true
-                    orbPressTask?.cancel(); orbPressTask = nil
-                    orbDrag = CGSize(width: v.translation.width - orbGrab.width,
-                                     height: v.translation.height - orbGrab.height)
+                } else {
+                    if !orbMoved, hypot(v.translation.width, v.translation.height) > 4 {
+                        orbMoved = true
+                        orbPressTask?.cancel(); orbPressTask = nil // 拖动已认领，长按不许再抢
+                        orbModel.setDragging(true) // 彩虹环冻结，不重绘
+                    }
+                    // 直跟：目标 = 起按中心 + 手指位移，钳屏边；offset = 目标 - 静止中心
+                    let base = orbCenter(size)
+                    let target = orbClamped(CGPoint(x: orbModel.startCenter.x + v.translation.width,
+                                                    y: orbModel.startCenter.y + v.translation.height), size: size)
+                    orbModel.setOffset(CGSize(width: target.x - base.x, height: target.y - base.y))
                 }
             }
             .onEnded { v in
                 orbPressTask?.cancel(); orbPressTask = nil
                 if orbMoved {
-                    let center = orbCenter(size), d = orbDefaultCenter(size)
-                    orbDX = Double(center.x - d.x); orbDY = Double(center.y - d.y)
-                    orbDrag = .zero
+                    // 落点写入记住的偏移，与 offset 清零同一无动画事务，圆圈不跳
+                    let base = orbCenter(size), d = orbDefaultCenter(size)
+                    let landed = CGPoint(x: base.x + orbModel.offset.width, y: base.y + orbModel.offset.height)
+                    var tx = Transaction(); tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        orbDX = Double(landed.x - d.x); orbDY = Double(landed.y - d.y)
+                        orbModel.reset()
+                    }
                 } else if fanExpanded {
+                    orbModel.setOffset(.zero)
                     if let h = fanHighlight, orbExpandedThisPress || hypot(v.translation.width, v.translation.height) > 24 {
                         fanAction(h)
                     } else if orbWasExpanded, hypot(v.translation.width, v.translation.height) < 10 {
                         collapseFan()
                     }
                     // 刚长按展开、原地松手：保持展开等点选
+                } else {
+                    orbModel.reset() // 点按/微动：回静止中心
                 }
-                // 松手没触发、仍展开：重新计时，3 秒无操作自动回收
                 if fanExpanded { scheduleFanAutoCollapse() }
-                orbPressing = false; orbMoved = false; orbWasExpanded = false; orbGrab = .zero
-                orbExpandedThisPress = false; orbFinger = nil; fanHighlight = nil
+                orbPressing = false; orbMoved = false; orbWasExpanded = false
+                orbExpandedThisPress = false; fanHighlight = nil
+                orbModel.setDragging(false)
             }
     }
 
@@ -1718,13 +1732,16 @@ struct HGRailMorphEffect: ViewModifier {
     @State private var own: CGFloat = 1
     func body(content: Content) -> some View {
         content.visualEffect { [cap = capsule, m = morph * own] c, proxy in
+            // 进出动画完成（m=1）就是恒等：不读全局 frame、不加偏移——旧写法
+            // x 偏移没乘 (1-m)，拖动时每帧按新 frame 反算偏移跟手指打架。
+            guard m < 0.999 else { return c }
             let f = proxy.frame(in: .global)
             let dx = cap.map { $0.midX - f.midX } ?? 0
             let target = cap ?? CGRect(x: f.minX, y: f.maxY - f.width * 4, width: f.width, height: f.width * 4)
             let sy = max(0.2, min(1, target.height / max(f.height, 1)))
             return c
                 .scaleEffect(x: 1, y: sy + (1 - sy) * m, anchor: .center)
-                .offset(x: dx, y: (target.midY - f.midY) * (1 - m))
+                .offset(x: dx * (1 - m), y: (target.midY - f.midY) * (1 - m))
                 .opacity(Double(min(1, m * 1.6)))
                 .blur(radius: (1 - m) * 6)
         }
@@ -1764,6 +1781,71 @@ extension View {
     }
 }
 
+// MARK: - 圆圈拖动隔离（位移只刷这一小块，播放页整页不重算）
+
+/// 圆圈拖动模型：offset/finger/dragging 只被 HGOrbOffset、HGFanItemView、
+/// HGRainbowRing 读取；播放页 body 不读，手指移动不整页重建。直写关动画。
+@MainActor @Observable final class HGOrbDragModel {
+    private(set) var offset: CGSize = .zero
+    private(set) var finger: CGSize = .zero
+    private(set) var dragging = false
+    private(set) var startCenter: CGPoint = .zero
+    func begin(center: CGPoint, finger start: CGPoint) { startCenter = center; finger = .zero }
+    func setOffset(_ v: CGSize) { guard v != offset else { return }; direct { offset = v } }
+    func setFinger(_ v: CGSize) { guard v != finger else { return }; direct { finger = v } }
+    func setDragging(_ v: Bool) { guard v != dragging else { return }; direct { dragging = v } }
+    func reset() { direct { offset = .zero; finger = .zero; dragging = false } }
+    private func direct(_ body: () -> Void) {
+        var tx = Transaction(); tx.disablesAnimations = true
+        withTransaction(tx, body)
+    }
+}
+
+/// 只读拖动位移的壳：内容（扇形+圆圈）由父视图建好，手指移动时只有
+/// 这一层 .offset 变换更新，内容不重算、不重绘。
+struct HGOrbOffset<Content: View>: View {
+    let model: HGOrbDragModel
+    @ViewBuilder var content: Content
+    var body: some View { content.offset(model.offset) }
+}
+
+/// 扇形一项：牵引只在高亮时读手指位置（其余项不订阅），手指滑动只刷高亮项。
+struct HGFanItemView: View {
+    let icon: String
+    let text: String
+    let tint: Color
+    let highlighted: Bool
+    let model: HGOrbDragModel
+    let fanOffset: CGSize
+    let action: () -> Void
+    var body: some View {
+        var pull = CGSize.zero
+        if highlighted {
+            let f = model.finger
+            let dx = f.width - fanOffset.width, dy = f.height - fanOffset.height
+            let len = max(hypot(dx, dy), 1)
+            pull = CGSize(width: dx / len * 8, height: dy / len * 8)
+        }
+        return Button(action: action) {
+            VStack(spacing: 1) {
+                Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                Text(text).font(.caption2.weight(.medium)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(highlighted ? Color.black : tint)
+            .frame(width: 54, height: 54)
+            .background {
+                if highlighted { Circle().fill(Color.white) }
+                else { Circle().fill(.ultraThinMaterial).overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 0.5)) }
+            }
+            .contentShape(Circle())
+            .ddMediaLabelShadow()
+        }
+        .buttonStyle(.plain)
+        .offset(pull)
+    }
+}
+
 // MARK: - 跟着播放进度刷的小视图（菜单栏本体不读进度，不跟着每 0.25 秒重算）
 
 /// 彩虹呼吸进度环：弧长 = 播放进度（seeking 时跟预览位置），角向彩虹流转，
@@ -1772,9 +1854,12 @@ struct HGRainbowRing: View {
     let session: HGPlaybackSession
     let seeking: Bool
     let seekPreview: Double
+    /// 拖动圆圈时冻结呼吸/流转（TimelineView 暂停）：环成静态图随 .offset
+    /// 走合成器，不每帧重绘渐变+模糊柔光跟手指抢主线程。松手恢复。
+    var dragModel: HGOrbDragModel? = nil
     private static let rainbow: [Color] = [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red]
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: dragModel?.dragging ?? false)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let pos = seeking ? seekPreview : session.position
             let frac = session.duration > 0 ? min(1, max(0, pos / session.duration)) : 0
