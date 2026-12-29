@@ -11,17 +11,17 @@
       "name": "Meowdrama",
       "bundleIdentifier": "com.maoguo.app",
       "type": "1",
-      "version": "1.1.7",
+      "version": "1.1.8",
       "versionDate": "2026-12-29",
-      "versionDescription": "## 优化\n- 只保留布局一：布局二、布局三和布局切换入口全部去掉，首页固定布局一\n- 胶囊蓝色键由「布局」改名为「菜单」\n- 包名不变，书架、历史、登录与设置保留。\n\n## 修复\n- 悬浮胶囊拖动跟手重写（照 Meowdeo 做法）：拖动独立处理、只移动位置，功能键展开时才挂载，治拖动卡顿与残影\n\n未签名 IPA（build 18），iOS 18.4 起，需要自备证书签名。数据来自红果平台接口（非官方），接口随时可能失效。GPL-3.0 开源，基于 GuoDuo 二次开发。",
+      "versionDescription": "## 修复\n- 圆圈（悬浮按钮）跟手修复：拖动时圆圈紧跟手指，治上一版拖动滞后/不跟手的问题\n\n未签名 IPA（build 19），iOS 18.4 起，需要自备证书签名。数据来自红果平台接口（非官方），接口随时可能失效。GPL-3.0 开源，基于 GuoDuo 二次开发。",
       "subtitle": "原生 SwiftUI 红果短剧客户端，布局一首页，适配折叠屏与 iPad",
       "localizedDescription": "Meowdrama：基于 GuoDuo 二次开发的红果短剧客户端（非官方），原生 SwiftUI，布局一首页，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。数据来自红果平台接口（非官方）。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
       "lock": "0",
-      "downloadURL": "https://github.com/laimao570/meowdrama/releases/download/v1.1.7/Meowdrama-1.1.7-unsigned.ipa",
+      "downloadURL": "https://github.com/laimao570/meowdrama/releases/download/v1.1.8/Meowdrama-1.1.8-unsigned.ipa",
       "isLanZouCloud": "0",
-      "iconURL": "https://raw.githubusercontent.com/laimao570/meowdrama/main/docs/brand/app-icon.png?v=117",
+      "iconURL": "https://raw.githubusercontent.com/laimao570/meowdrama/main/docs/brand/app-icon.png?v=118",
       "tintColor": "1B2F5D",
-      "size": 11483392
+      "size": 11476310
     }
   ]
 }
