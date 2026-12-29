@@ -160,7 +160,7 @@ extension EnvironmentValues {
 }
 
 enum HGRootTab: String, CaseIterable, Hashable {
-    // 底部居中胶囊：首页 / 推荐 / 搜索 / 我的 / 布局（布局不是页面，见 HGBottomCapsule）
+    // 底部居中胶囊：菜单键展开首页 / 推荐 / 搜索 / 我的（见 HGBottomCapsule）
     case discover = "首页", feed = "推荐", search = "搜索", mine = "我的"
     var icon: String {
         switch self {
@@ -172,50 +172,47 @@ enum HGRootTab: String, CaseIterable, Hashable {
     }
 }
 
-/// 底部悬浮胶囊（1.0.4）：收起只剩蓝底「布局」键（默认右下）；
+/// 拖动位移独立模型：手指每动一下只更新这一小块，胶囊父视图（GeometryReader / 展开状态）
+/// 不跟着整棵重算——旧写法 dragOffset 是父视图 @State，每帧重建四个玻璃键 + 走 .position 布局，
+/// 是卡顿和残影的根源。照 Meowdeo：位移只走 .offset 变换、直写关动画、值没变不写。
+@MainActor @Observable final class HGCapsuleDragModel {
+    var offset: CGSize = .zero
+    func set(_ v: CGSize) {
+        guard v != offset else { return }
+        var tx = Transaction(); tx.disablesAnimations = true
+        withTransaction(tx) { offset = v }
+    }
+}
+
+/// 底部悬浮胶囊：收起只剩蓝底「菜单」键（默认右下）；
 /// 点开首页 / 推荐 / 搜索 / 我的向内侧依次弹性弹出（靠右向左、靠左向右防出屏），每键独立玻璃轮廓、当前页高亮，
-/// 选功能切换并收起，点空白收起；展开后再点布局键，上方弹 布局一 / 布局二 / 布局三 三布局菜单，
-/// 选后切首页并收起。移动超过 6pt 立即拖动跟手（不用等长按），松手吸附左右边缘回弹，位置记住。推荐页整条隐藏（挂载处控制）。
+/// 选功能切换并收起，再点菜单键或点空白收起。移动超过 3pt 立即拖动跟手（不用等长按），松手吸附左右边缘回弹，位置记住。推荐页整条隐藏（挂载处控制）。
 struct HGBottomCapsule: View {
     @Binding var selection: HGRootTab
-    @AppStorage(HGHomeLayout.key) private var layoutRaw = HGHomeLayout.netflix.rawValue
     /// 吸附侧与纵向位置（中心 Y 占容器高比例；-1 = 默认贴底），拖动松手后写入，下次打开还在原处
     @AppStorage("hg.capsule.side.v1") private var sideRaw = "right"
     @AppStorage("hg.capsule.y.v1") private var savedY = -1.0
     @State private var expanded = false
-    @State private var showLayoutMenu = false
+    @State private var drag = HGCapsuleDragModel()
     @State private var containerSize: CGSize = .zero
     @State private var safeTop: CGFloat = 0
     @State private var safeBottom: CGFloat = 0
-    /// 拖动：按下时刻 / 是否已越过移动阈值进入拖动 / 起拖时手指已走的位移（扣除后 1:1 跟手不跳变）/ 当前拖动偏移
-    @State private var pressStart: Date?
-    @State private var dragArmed = false
-    @State private var dragGrab: CGSize = .zero
-    @State private var dragOffset: CGSize = .zero
 
-    private var layout: HGHomeLayout { HGHomeLayout(rawValue: layoutRaw) ?? .netflix }
     private var isLeft: Bool { sideRaw == "left" }
-    private let keyW: CGFloat = 56
-    private let keyH: CGFloat = 52
-    private let gap: CGFloat = 6
-    private let edge: CGFloat = 16
-    private static let blue = Color(red: 26.0 / 255, green: 110.0 / 255, blue: 224.0 / 255) // #1A6EE0
+    static let keyW: CGFloat = 56
+    static let keyH: CGFloat = 52
+    static let edge: CGFloat = 16
 
-    /// 布局键静止时的中心（吸附侧边缘 + 记住的纵向位置）
+    /// 菜单键静止时的中心（吸附侧边缘 + 记住的纵向位置）；拖动只叠 .offset，不动这个布局位置
     private var baseCenter: CGPoint {
-        let w = max(containerSize.width, keyW + edge * 2)
-        let h = max(containerSize.height, keyH)
-        let x = isLeft ? edge + keyW / 2 : w - edge - keyW / 2
-        let topY = safeTop + 12 + keyH / 2
-        let bottomY = h - safeBottom - 12 - keyH / 2
+        let w = max(containerSize.width, Self.keyW + Self.edge * 2)
+        let h = max(containerSize.height, Self.keyH)
+        let x = isLeft ? Self.edge + Self.keyW / 2 : w - Self.edge - Self.keyW / 2
+        let topY = safeTop + 12 + Self.keyH / 2
+        let bottomY = h - safeBottom - 12 - Self.keyH / 2
         let y = savedY < 0 ? bottomY : min(max(CGFloat(savedY) * h, topY), bottomY)
         return CGPoint(x: x, y: y)
     }
-    private var center: CGPoint {
-        CGPoint(x: baseCenter.x + dragOffset.width, y: baseCenter.y + dragOffset.height)
-    }
-    /// 键太靠上时三布局菜单改到下方弹，防出屏
-    private var menuBelow: Bool { center.y < safeTop + 210 }
 
     var body: some View {
         GeometryReader { geo in
@@ -224,15 +221,15 @@ struct HGBottomCapsule: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { collapse() }
-                    .allowsHitTesting(expanded || showLayoutMenu)
-                ZStack {
-                    tabKeys
-                    layoutMenu
-                    layoutKey
-                }
-                .position(center)
-                // 拖动中关掉一切隐式动画，位置 1:1 跟手指，不被展开/收起弹簧拖滞后；松手吸附动画不受影响（pressStart 已清）
-                .transaction { t in if dragArmed, pressStart != nil { t.disablesAnimations = true } }
+                    .allowsHitTesting(expanded)
+                HGCapsuleCluster(selection: $selection, expanded: $expanded, drag: drag,
+                                 isLeft: isLeft, baseCenter: baseCenter,
+                                 containerSize: containerSize, safeTop: safeTop, safeBottom: safeBottom,
+                                 commit: { side, y in
+                                     var tx = Transaction(); tx.disablesAnimations = true
+                                     withTransaction(tx) { sideRaw = side; savedY = y }
+                                 })
+                    .position(baseCenter)
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .opacity(containerSize == .zero ? 0 : 1) // 容器尺寸测得前不显示，防首帧闪到左上角
@@ -244,10 +241,46 @@ struct HGBottomCapsule: View {
         .accessibilityIdentifier("hg.tab.capsule")
     }
 
-    /// 首页 / 推荐 / 搜索 / 我的：从布局键后面向内侧依次弹出（离布局键越近越先出，间隔约 0.03 秒，弹簧过冲）
+    private func collapse() {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) { expanded = false }
+    }
+}
+
+/// 胶囊本体（菜单键 + 展开的功能键）：拖动位移只读 drag 模型、只走 .offset，
+/// 父视图不因手指移动重算；功能键只在展开时挂载，拖动中不存在四个玻璃材质跟着重绘。
+struct HGCapsuleCluster: View {
+    @Binding var selection: HGRootTab
+    @Binding var expanded: Bool
+    let drag: HGCapsuleDragModel
+    let isLeft: Bool
+    let baseCenter: CGPoint
+    let containerSize: CGSize
+    let safeTop: CGFloat
+    let safeBottom: CGFloat
+    /// 松手吸附落定后回写吸附侧与纵向位置（与位移清零同一无动画事务，位置不跳）
+    let commit: (String, Double) -> Void
+
+    @State private var pressStart: Date?
+    @State private var dragArmed = false
+
+    private let keyW = HGBottomCapsule.keyW
+    private let keyH = HGBottomCapsule.keyH
+    private let gap: CGFloat = 6
+    private let edge = HGBottomCapsule.edge
+    private static let blue = Color(red: 26.0 / 255, green: 110.0 / 255, blue: 224.0 / 255) // #1A6EE0
+
+    var body: some View {
+        ZStack {
+            if expanded { tabKeys }
+            menuKey
+        }
+        .offset(drag.offset)
+    }
+
+    /// 首页 / 推荐 / 搜索 / 我的：从菜单键后面向内侧依次弹出（离菜单键越近越先出，间隔约 0.03 秒，弹簧过冲）
     @ViewBuilder private var tabKeys: some View {
         ForEach(Array(HGRootTab.allCases.enumerated()), id: \.element) { index, t in
-            // 离布局键的格数：靠右时「我的」最近、「首页」最远；靠左时反过来，阅读顺序不变
+            // 离菜单键的格数：靠右时「我的」最近、「首页」最远；靠左时反过来，阅读顺序不变
             let dist = isLeft ? index + 1 : HGRootTab.allCases.count - index
             let dx = CGFloat(isLeft ? 1 : -1) * CGFloat(dist) * (keyW + gap)
             Button {
@@ -257,85 +290,27 @@ struct HGBottomCapsule: View {
                 keyLabel(icon: selection == t ? t.icon + ".fill" : t.icon, title: t.rawValue, on: selection == t)
             }
             .buttonStyle(.plain)
-            .offset(x: expanded ? dx : 0)
-            .scaleEffect(expanded ? 1 : 0.5)
-            .opacity(expanded ? 1 : 0)
-            .allowsHitTesting(expanded)
-            .accessibilityHidden(!expanded)
+            .offset(x: dx)
+            // 只给入场动画、退场立即消失：拖动开始时功能键不留淡出尾巴，不拖残影
+            .transition(.asymmetric(
+                insertion: .offset(x: -dx).combined(with: .opacity)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.62)
+                        .delay(Double(dist - 1) * 0.03)),
+                removal: .identity))
             .accessibilityIdentifier("hg.tab.\(t.rawValue)")
             .accessibilityAddTraits(selection == t ? .isSelected : [])
-            .animation(.spring(response: 0.42, dampingFraction: 0.62)
-                .delay(expanded ? Double(dist - 1) * 0.03 : Double(HGRootTab.allCases.count - dist) * 0.02),
-                       value: expanded)
             .zIndex(Double(HGRootTab.allCases.count - dist))
         }
     }
 
-    /// 三布局菜单：展开后再点布局键弹出，选后切首页并收起；与设置「首页布局」同步同一状态
-    private var layoutMenu: some View {
-        VStack(spacing: gap) {
-            ForEach(Array(HGHomeLayout.allCases.enumerated()), id: \.element) { index, l in
-                // 离布局键的格数：菜单在上方时最下面一项最近，在下方时最上面一项最近
-                let dist = menuBelow ? index + 1 : HGHomeLayout.allCases.count - index
-                Button {
-                    withAnimation(.snappy) { layoutRaw = l.rawValue }
-                    selection = .discover
-                    collapse()
-                } label: {
-                    menuLabel(l)
-                }
-                .buttonStyle(.plain)
-                .scaleEffect(showLayoutMenu ? 1 : 0.6, anchor: menuBelow ? .top : .bottom)
-                .opacity(showLayoutMenu ? 1 : 0)
-                .allowsHitTesting(showLayoutMenu)
-                .accessibilityHidden(!showLayoutMenu)
-                .accessibilityIdentifier("hg.layout.\(l.rawValue)")
-                .accessibilityAddTraits(layout == l ? .isSelected : [])
-                .animation(.spring(response: 0.4, dampingFraction: 0.65)
-                    .delay(showLayoutMenu ? Double(dist - 1) * 0.03 : Double(HGHomeLayout.allCases.count - dist) * 0.02),
-                           value: showLayoutMenu)
-            }
-        }
-        // 与布局键同侧对齐（右靠右、左靠左）防出屏；收起时缩回布局键后面
-        .offset(x: CGFloat(isLeft ? 1 : -1) * 46,
-                y: CGFloat(menuBelow ? 1 : -1) * (showLayoutMenu ? keyH / 2 + gap + 72 : 36))
-        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: showLayoutMenu)
-        .allowsHitTesting(showLayoutMenu)
-        .zIndex(9)
-    }
-
-    private func menuLabel(_ l: HGHomeLayout) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: l.icon)
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: 22)
-            // 布局名永不折行：单行 + 固定自然宽度 + 最高布局优先级，勾选只占固定宽不挤压文字
-            Text(l.title).font(.system(size: 15, weight: layout == l ? .semibold : .medium))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(1)
-            Spacer(minLength: 8)
-            if layout == l {
-                Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold))
-                    .frame(width: 16)
-            }
-        }
-        .foregroundStyle(layout == l ? HGTheme.accent : HGTheme.textPrimary)
-        .padding(.horizontal, 14)
-        .frame(width: 172, height: 44)
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .hgGlassPill(22, tint: layout == l ? HGTheme.accent.opacity(0.16) : nil)
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(HGTheme.textPrimary.opacity(layout == l ? 0.28 : 0.16), lineWidth: 1))
-    }
-
-    /// 收起时唯一可见的蓝底布局键
-    private var layoutKey: some View {
+    /// 收起时唯一可见的蓝底菜单键。拖动中不做缩放动画——旧写法 scale 弹簧与位移叠加，
+    /// 键一边涨一边走，边缘拖出残影；现在拖动只有 .offset 一件事。
+    private var menuKey: some View {
         VStack(spacing: 3) {
-            Image(systemName: layout.icon)
+            Image(systemName: "line.3.horizontal")
                 .font(.system(size: 20, weight: .medium))
                 .frame(height: 23)
-            Text("布局").font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            Text("菜单").font(.system(size: 11, weight: .semibold)).lineLimit(1)
         }
         .foregroundStyle(.white)
         .frame(width: keyW, height: keyH)
@@ -343,37 +318,35 @@ struct HGBottomCapsule: View {
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
             .strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
         .shadow(color: Self.blue.opacity(0.35), radius: 10, y: 4)
-        .scaleEffect(dragArmed ? 1.1 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: dragArmed)
         .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .gesture(layoutGesture)
+        .gesture(menuGesture)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("布局，当前 \(layout.title)")
+        .accessibilityLabel(expanded ? "菜单，收起" : "菜单，展开")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { handleLayoutTap() }
-        .accessibilityIdentifier("hg.tab.layout")
+        .accessibilityAction { handleMenuTap() }
+        .accessibilityIdentifier("hg.tab.menu")
         .zIndex(10)
     }
 
-    /// 点按与拖动区分：移动超过 6pt 立即进入拖动（不等长按，起拖扣除阈值位移不跳变，之后 1:1 跟手）；
-    /// 静止短按松手算点按展开/弹菜单；静止长按松手不触发（防误触）
-    private var layoutGesture: some Gesture {
+    /// 点按与拖动区分：移动超过 3pt 立即进入拖动（不等长按，起步滞后指数衰减、拖远 1:1 跟手）；
+    /// 静止短按松手算点按展开/收起；静止长按松手不触发（防误触）
+    private var menuGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { v in
                 if pressStart == nil { pressStart = Date() }
-                if !dragArmed, hypot(v.translation.width, v.translation.height) > 6 {
+                if !dragArmed, hypot(v.translation.width, v.translation.height) > 3 {
                     dragArmed = true
-                    dragGrab = v.translation
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    if expanded || showLayoutMenu { collapse() }
+                    // 拖动开始功能键立刻消失、不播收起弹簧：旧写法收起动画与拖动位移同帧叠加，
+                    // 四个玻璃键一边淡出一边被拖走，就是残影
+                    if expanded {
+                        var tx = Transaction(); tx.disablesAnimations = true
+                        withTransaction(tx) { expanded = false }
+                    }
                 }
                 if dragArmed {
-                    // Meowdeo 已验证跟手换算：阈值滞后指数衰减，拖远后 1:1；直写关动画事务
-                    var tx = Transaction(); tx.disablesAnimations = true
-                    withTransaction(tx) {
-                        dragOffset = clampedOffset(CGSize(width: Self.effective(v.translation.width),
-                                                          height: Self.effective(v.translation.height)))
-                    }
+                    drag.set(clampedOffset(CGSize(width: Self.effective(v.translation.width),
+                                                  height: Self.effective(v.translation.height))))
                 }
             }
             .onEnded { v in
@@ -381,17 +354,18 @@ struct HGBottomCapsule: View {
                 pressStart = nil
                 if dragArmed {
                     snap(predicted: CGSize(width: Self.effective(v.predictedEndTranslation.width),
-                                           height: Self.effective(v.predictedEndTranslation.height)))
+                                           height: Self.effective(v.predictedEndTranslation.height)),
+                         velocity: CGSize(width: (v.predictedEndTranslation.width - v.translation.width) / 0.3,
+                                          height: (v.predictedEndTranslation.height - v.translation.height) / 0.3))
                 } else if held < 0.35 {
-                    handleLayoutTap()
+                    handleMenuTap()
                 }
                 dragArmed = false
-                dragGrab = .zero
             }
     }
 
     /// 过阈值有效位移（Meowdeo DYDragFollow 同款）：起步连续不跳，滞后指数衰减，拖远 1:1
-    private static func effective(_ t: CGFloat, threshold: CGFloat = 6) -> CGFloat {
+    private static func effective(_ t: CGFloat, threshold: CGFloat = 3) -> CGFloat {
         let a = abs(t); guard a > threshold else { return 0 }
         let lag = threshold * CGFloat(exp(-Double(a - threshold) / 24))
         return (t < 0 ? -1 : 1) * (a - lag)
@@ -408,36 +382,38 @@ struct HGBottomCapsule: View {
                       height: min(max(b.y + t.height, minY), maxY) - b.y)
     }
 
-    /// 松手吸附左右边缘并回弹（按预测落点选边，甩动方向算数），纵向位置一并记住
-    private func snap(predicted: CGSize) {
-        let b = baseCenter
-        let c = CGPoint(x: b.x + predicted.width, y: center.y)
+    /// 松手吸附左右边缘：带松手初速度的弹簧把 .offset 送到落点（照 Meowdeo springBack），
+    /// 落定后同一无动画事务回写吸附侧/纵向位置并清零位移，键不跳。纵向位置一并记住。
+    private func snap(predicted: CGSize, velocity: CGSize) {
         let w = max(containerSize.width, 1)
         let h = max(containerSize.height, 1)
         let topY = safeTop + 12 + keyH / 2
         let bottomY = h - safeBottom - 12 - keyH / 2
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
-            sideRaw = c.x < w / 2 ? "left" : "right"
-            savedY = Double(min(max(c.y, topY), bottomY) / h)
-            dragOffset = .zero
+        let predictedX = baseCenter.x + predicted.width
+        let toLeft = predictedX < w / 2
+        let target = CGPoint(x: toLeft ? edge + keyW / 2 : w - edge - keyW / 2,
+                             y: min(max(baseCenter.y + drag.offset.height, topY), bottomY))
+        let delta = CGSize(width: target.x - baseCenter.x, height: target.y - baseCenter.y)
+        let distance = max(hypot(delta.width - drag.offset.width, delta.height - drag.offset.height), 24)
+        // 初速度归一化（1 = 一秒走完全程），正值朝落点；往外甩为负，弹簧先顺势外冲再回
+        let toward = (velocity.width * (delta.width - drag.offset.width)
+                      + velocity.height * (delta.height - drag.offset.height)) / distance
+        let initial = min(6, max(-6, Double(toward / distance)))
+        withAnimation(.interpolatingSpring(mass: 1, stiffness: 260, damping: 26, initialVelocity: initial)) {
+            drag.offset = delta
+        } completion: {
+            commit(toLeft ? "left" : "right", Double(target.y / h))
+            drag.set(.zero)
         }
     }
 
-    private func handleLayoutTap() {
-        if !expanded {
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.62)) { expanded = true }
-        } else if !showLayoutMenu {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.65)) { showLayoutMenu = true }
-        } else {
-            collapse()
-        }
+    private func handleMenuTap() {
+        if expanded { collapse() }
+        else { withAnimation(.spring(response: 0.42, dampingFraction: 0.62)) { expanded = true } }
     }
 
     private func collapse() {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) {
-            expanded = false
-            showLayoutMenu = false
-        }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) { expanded = false }
     }
 
     private func keyLabel(icon: String, title: String, on: Bool) -> some View {
