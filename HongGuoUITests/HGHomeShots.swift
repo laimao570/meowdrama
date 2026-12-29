@@ -1,13 +1,12 @@
 import XCTest
 
-/// 布局一布局首页：外屏竖 / 横各拍顶部 + 往下滑一屏；数行数、海报、Top 10、标签栏
+/// 首页：外屏竖 / 横各拍顶部 + 往下滑一屏；数行数、海报、Top 10、标签栏
 final class HGHomeShots: XCTestCase {
     private func shot(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
     func testHome() throws {
         let app = XCUIApplication()
         app.launchEnvironment["HG_START_TAB"] = "discover"
         app.launchEnvironment["HG_DEMO_LIBRARY"] = "5"
-        app.launchArguments += ["-hg.home.layout.v1", "netflix", "-hg.home.zone", ""]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         let hero = app.descendants(matching: .any).matching(identifier: "hg.home.hero").firstMatch

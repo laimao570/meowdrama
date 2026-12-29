@@ -6,7 +6,6 @@ final class HGHomeHeaderTests: XCTestCase {
     func testChipsHideOnScroll() throws {
         let app = XCUIApplication()
         app.launchEnvironment["HG_START_TAB"] = "discover"
-        app.launchArguments += ["-hg.home.layout.v1", "netflix", "-hg.home.zone", ""]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         let chip = app.buttons["hg.home.chip.真人剧"]

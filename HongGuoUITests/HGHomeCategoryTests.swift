@@ -8,7 +8,6 @@ final class HGHomeCategoryTests: XCTestCase {
     private func launch(_ o: UIDeviceOrientation) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["HG_START_TAB"] = "discover"
-        app.launchArguments += ["-hg.home.layout.v1", "netflix"]
         XCUIDevice.shared.orientation = o
         app.launch()
         let allChip = app.buttons["hg.home.chip.全部"]

@@ -11,8 +11,8 @@ final class HGSettingsShots: XCTestCase {
         app.launch()
         let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "设置")).firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 20)); entry.tap()
-        XCTAssertTrue(app.segmentedControls["hg.home.layout"].waitForExistence(timeout: 5) || app.otherElements["hg.home.layout"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.buttons["布局一"].exists && app.buttons["布局二"].exists && app.buttons["布局三"].exists, "首页布局没有 布局一/布局二/布局三")
+        XCTAssertTrue(app.segmentedControls["hg.settings.appearance"].waitForExistence(timeout: 5), "设置里没有外观选择")
+        XCTAssertFalse(app.buttons["布局二"].exists || app.buttons["布局三"].exists, "首页布局切换应该已经去掉")
         sleep(3); app.swipeUp(); sleep(1); shot("settings")
         let cache = app.buttons["hg.settings.cache"]
         XCTAssertTrue(cache.waitForExistence(timeout: 5)); cache.tap()
