@@ -1734,7 +1734,6 @@ struct HGRailMorphEffect: ViewModifier {
         content.visualEffect { [cap = capsule, m = morph * own] c, proxy in
             // 进出动画完成（m=1）就是恒等：不读全局 frame、不加偏移——旧写法
             // x 偏移没乘 (1-m)，拖动时每帧按新 frame 反算偏移跟手指打架。
-            guard m < 0.999 else { return c }
             let f = proxy.frame(in: .global)
             let dx = cap.map { $0.midX - f.midX } ?? 0
             let target = cap ?? CGRect(x: f.minX, y: f.maxY - f.width * 4, width: f.width, height: f.width * 4)
@@ -1790,7 +1789,7 @@ extension View {
     private(set) var finger: CGSize = .zero
     private(set) var dragging = false
     private(set) var startCenter: CGPoint = .zero
-    func begin(center: CGPoint, finger start: CGPoint) { startCenter = center; finger = .zero }
+    func begin(center: CGPoint, finger _: CGPoint) { startCenter = center; finger = .zero }
     func setOffset(_ v: CGSize) { guard v != offset else { return }; direct { offset = v } }
     func setFinger(_ v: CGSize) { guard v != finger else { return }; direct { finger = v } }
     func setDragging(_ v: Bool) { guard v != dragging else { return }; direct { dragging = v } }
@@ -1805,7 +1804,11 @@ extension View {
 /// 这一层 .offset 变换更新，内容不重算、不重绘。
 struct HGOrbOffset<Content: View>: View {
     let model: HGOrbDragModel
-    @ViewBuilder var content: Content
+    let content: Content
+    init(model: HGOrbDragModel, @ViewBuilder content: () -> Content) {
+        self.model = model
+        self.content = content()
+    }
     var body: some View { content.offset(model.offset) }
 }
 
