@@ -886,7 +886,6 @@ struct HGMineSettings: View {
     let onLogout: () -> Void
     @AppStorage("hg.bgPlay.v2") private var bgPlay = false
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
-    @AppStorage(HGHomeLayout.key) private var homeLayout = HGHomeLayout.netflix.rawValue
     @AppStorage(HGAppearance.key) private var appearance = HGAppearance.system.rawValue
     @AppStorage(HGSplash.key) private var splashOn = true
     @AppStorage("hg.home.randomCard") private var randomCardOn = true
@@ -906,16 +905,11 @@ struct HGMineSettings: View {
         ScrollView {
             LazyVStack(spacing: HGSettingsMetrics.sectionSpacing) {
                 HGGlassSection(title: "界面", footerExpandable: true,
-                               footer: (HGHomeLayout(rawValue: homeLayout) ?? .netflix).note) {
+                               footer: "首页：推荐横幅 + 一行一个榜单，横着滑。") {
                     HGSettingSegmentedRow(icon: "circle.lefthalf.filled", tint: HGTheme.settingGray, title: "外观") {
                         Picker("外观", selection: $appearance) {
                             ForEach(HGAppearance.allCases) { Text($0.title).tag($0.rawValue) }
                         }.pickerStyle(.segmented).accessibilityIdentifier("hg.settings.appearance")
-                    }
-                    HGSettingSegmentedRow(icon: "rectangle.grid.1x2.fill", tint: HGTheme.settingGray, title: "首页布局") {
-                        Picker("首页布局", selection: $homeLayout) {
-                            ForEach(HGHomeLayout.allCases) { Text($0.title).tag($0.rawValue) }
-                        }.pickerStyle(.segmented).accessibilityIdentifier("hg.home.layout")
                     }
                     HGSettingRow(icon: "play.rectangle.fill", tint: HGTheme.settingGray, title: "开屏动画",
                                  subtitle: "打开 App 时图标轻晃一下，点按可跳过", expandableSubtitle: true) {

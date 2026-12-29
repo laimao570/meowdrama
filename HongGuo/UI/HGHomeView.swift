@@ -3,37 +3,8 @@ import CoreImage
 import UIKit
 
 // Meowdrama首页：顶部「logo + Meowdrama」+ 右侧搜索圆键 + 真实分区行（全部 / 真人剧 / 漫剧 / AI剧 / 系列剧 / 西饭 / 河马），
-// 滚动后顶栏垫磨砂；三布局共用同一份分区与榜单数据，只换排版（底部胶囊「布局」键或「我的 → 设置 → 首页布局」切换）：
-// 布局一（默认）常规推荐横幅 + 一行一类左右滑；布局二双列网格；布局三大卡纵列。三布局共用同一顶栏/分区行。
+// 滚动后顶栏垫磨砂；首页只保留一种排版：常规推荐横幅 + 一行一类左右滑。
 // 数据来自红果平台接口（非官方），滑到哪行才拉哪行；颜色跟随系统统一全浅或全深。
-
-/// 首页布局（冷启动默认布局一；底部胶囊与设置共用同一状态）
-enum HGHomeLayout: String, CaseIterable, Identifiable {
-    case netflix, bilibili, youtube
-    static let key = "hg.home.layout.v1"
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .netflix: "布局一"
-        case .bilibili: "布局二"
-        case .youtube: "布局三"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .netflix: "rectangle.stack"
-        case .bilibili: "square.grid.2x2"
-        case .youtube: "play.rectangle"
-        }
-    }
-    var note: String {
-        switch self {
-        case .netflix: "布局一：推荐横幅 + 一行一个榜单，横着滑。"
-        case .bilibili: "布局二：双列网格海报卡，封面 + 剧名 + 热度。"
-        case .youtube: "布局三：大卡纵列，16:9 封面 + 标题 + 信息行。"
-        }
-    }
-}
 
 struct HGHomeRow: Identifiable, Hashable {
     enum Kind { case poster, top10, upcoming }
@@ -126,10 +97,7 @@ struct HGHomeView: View {
     @State private var playing: HGPlayerRequest?
     @State private var find: FindRoute?
     @State private var openSeries: HGSeries?
-    /// 首页布局（与底部胶囊「布局」键、设置「首页布局」同步同一状态）
-    @AppStorage(HGHomeLayout.key) private var layoutRaw = HGHomeLayout.netflix.rawValue
-    private var layout: HGHomeLayout { HGHomeLayout(rawValue: layoutRaw) ?? .netflix }
-    /// 布局一 大海报轮播当前页
+    /// 推荐横幅轮播当前页
     @State private var heroIndex = 0
     /// 首页「随机一部」小卡（设置可关；全库随机：找剧接口随机类型/题材/排序/深页抽，失败回退已加载榜单）
     @AppStorage("hg.home.randomCard") private var randomCardOn = true
@@ -173,22 +141,15 @@ struct HGHomeView: View {
           ZStack(alignment: .top) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    // 三布局共用同一份分区与数据（rows / 继续观看 / 我的追剧），只换排版
-                    if layout == .netflix {
-                        hero(width: w < 600 ? min(w - 32, 520) : w - 32, wide: w >= 600)
-                            .padding(.horizontal, 16)
-                    }
+                    hero(width: w < 600 ? min(w - 32, 520) : w - 32, wide: w >= 600)
+                        .padding(.horizontal, 16)
                     if zone.isEmpty {
                         if randomCardOn { randomCard.padding(.horizontal, 16) }
                         continueRow(posterW)
                         favoritesRow(posterW)
                     }
                     ForEach(rows) { r in
-                        switch layout {
-                        case .netflix: HGHomeRowView(row: r, posterW: posterW, model: model)
-                        case .bilibili: HGHomeGridRowView(row: r, model: model)
-                        case .youtube: HGHomeListRowView(row: r, model: model)
-                        }
+                        HGHomeRowView(row: r, posterW: posterW, model: model)
                     }
                 }
                 // 内容从顶栏（展开态）下面开始；顶栏收起时内容不跟着跳
@@ -272,7 +233,7 @@ struct HGHomeView: View {
         }
     }
 
-    /// 滚动只给顶栏垫底，分区行常驻不收起（三布局一致、好找）
+    /// 滚动只给顶栏垫底，分区行常驻不收起（好找）
     private func scrollMoved(_ y: CGFloat) {
         if (y > 12) != scrolled { withAnimation(.easeOut(duration: 0.2)) { scrolled = y > 12 } }
     }
@@ -343,7 +304,7 @@ struct HGHomeView: View {
             ?? HGRankScreen.defaultBoard(zone)
     }
 
-    /// 布局一 大海报轮播：取当前分区榜单前 6 部左右滑，底色随当前海报主色；播放 / 追剧 / 点开详情功能不变
+    /// 推荐横幅轮播：取当前分区榜单前 6 部左右滑，底色随当前海报主色；播放 / 追剧 / 点开详情功能不变
     @ViewBuilder private func hero(width: CGFloat, wide: Bool) -> some View {
         let key = "\(zone.isEmpty ? "all" : zone)|\(heroBoard)"
         let items = Array((model.rows[key] ?? []).prefix(6))
@@ -699,7 +660,7 @@ struct HGHomeShelf<Content: View>: View {
     }
 }
 
-/// 行标题 + 查看全部（三布局共用）
+/// 行标题 + 查看全部
 struct HGHomeSectionHeader: View {
     let title: String
     let id: String
@@ -721,7 +682,7 @@ struct HGHomeSectionHeader: View {
 }
 
 extension HGHomeRow {
-    /// 「查看全部」去哪（三布局共用同一导航）
+    /// 「查看全部」去哪
     var allScreen: () -> AnyView {
         let r = self
         if let src = HGHomeView.otherSource(r.zone) {
@@ -778,112 +739,6 @@ struct HGHomeRowView: View {
         .task { await model.load(row.zone, row.board) }
     }
 
-}
-
-/// 布局二一行：同数据双列网格（宽屏自适应更多列），复用大卡（封面 + 剧名 + 热度 / 标签）
-struct HGHomeGridRowView: View {
-    let row: HGHomeRow
-    let model: HGHomeModel
-
-    var body: some View {
-        let items = model.rows[row.id]
-        Group {
-            if let items, items.isEmpty {
-                EmptyView()
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    HGHomeSectionHeader(title: row.title, id: row.board, all: row.allScreen)
-                    if let items {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 14) {
-                            ForEach(Array((row.kind == .top10 ? Array(items.prefix(10)) : items).enumerated()), id: \.element.id) { i, s in
-                                NavigationLink(value: s) { HGBigCard(series: s, showRank: row.kind == .top10, rank: row.kind == .top10 ? i + 1 : nil) }
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    } else {
-                        ProgressView().tint(HGTheme.textSecondary)
-                            .frame(maxWidth: .infinity).padding(.vertical, 24)
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("hg.home.row.\(row.board)")
-            }
-        }
-        .task { await model.load(row.zone, row.board) }
-    }
-}
-
-/// 布局三一行：同数据大卡纵列（16:9 封面 + 标题 + 信息行）
-struct HGHomeListRowView: View {
-    let row: HGHomeRow
-    let model: HGHomeModel
-
-    var body: some View {
-        let items = model.rows[row.id]
-        Group {
-            if let items, items.isEmpty {
-                EmptyView()
-            } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    HGHomeSectionHeader(title: row.title, id: row.board, all: row.allScreen)
-                    if let items {
-                        ForEach(Array((row.kind == .top10 ? Array(items.prefix(10)) : items).enumerated()), id: \.element.id) { i, s in
-                            NavigationLink(value: s) { HGLayoutThreeCard(series: s, rank: row.kind == .top10 ? i + 1 : nil) }
-                                .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 16)
-                    } else {
-                        ProgressView().tint(HGTheme.textSecondary)
-                            .frame(maxWidth: .infinity).padding(.vertical, 24)
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("hg.home.row.\(row.board)")
-            }
-        }
-        .task { await model.load(row.zone, row.board) }
-    }
-}
-
-/// 布局三大卡：16:9 封面（竖海报铺满裁切）+ 剧名 + 集数 / 热度 / 标签信息行；标题不被遮挡
-struct HGLayoutThreeCard: View {
-    let series: HGSeries
-    var rank: Int? = nil
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Color.clear.aspectRatio(16 / 9, contentMode: .fit)
-                .overlay { HGCoverFill(url: series.coverURL) }
-                .overlay(alignment: .topLeading) {
-                    if let rank { HGRankBadge(rank: rank).padding(8) }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if let n = series.episode_count, n > 0 {
-                        Text("\(n) 集").font(.caption2.weight(.semibold)).monospacedDigit()
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(.black.opacity(0.55), in: Capsule())
-                            .foregroundStyle(.white).padding(8)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text(series.series_title).font(.headline).foregroundStyle(HGTheme.textPrimary)
-                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            if !meta.isEmpty {
-                Text(meta).font(.subheadline).foregroundStyle(HGTheme.textSecondary).lineLimit(1)
-            }
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(series.series_title)
-        .accessibilityIdentifier("hg.home.youtube.card")
-    }
-    private var meta: String {
-        var parts: [String] = []
-        if let n = series.episode_count, n > 0 { parts.append("共 \(n) 集") }
-        if let h = series.heat, !h.isEmpty { parts.append(h) }
-        parts += (series.tags ?? []).prefix(2)
-        return parts.joined(separator: " • ")
-    }
 }
 
 // MARK: - 卡片
@@ -953,7 +808,7 @@ struct HGTop10Badge: View {
     }
 }
 
-/// 排名小徽章（三布局共用）：1-3 金银铜，其余玻璃；只占封面左上角一小块，不压封面
+/// 排名小徽章：1-3 金银铜，其余玻璃；只占封面左上角一小块，不压封面
 struct HGRankBadge: View {
     let rank: Int
     var body: some View {
@@ -1040,7 +895,7 @@ struct HGContinueCard: View {
     }
 }
 
-/// 布局一推荐横幅：常规横卡——左竖海报完整不裁，右剧名/信息/播放+追剧；不再整屏大海报
+/// 首页推荐横幅：常规横卡——左竖海报完整不裁，右剧名/信息/播放+追剧；不再整屏大海报
 struct HGHeroCard: View {
     let series: HGSeries
     let width: CGFloat
