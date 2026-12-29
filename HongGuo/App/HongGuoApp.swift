@@ -317,7 +317,7 @@ struct HGCapsuleCluster: View {
         .background(Self.blue, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
             .strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-        .shadow(color: Self.blue.opacity(0.35), radius: 10, y: 4)
+        .shadow(color: Self.blue.opacity(drag.offset == .zero ? 0.35 : 0), radius: drag.offset == .zero ? 10 : 0, y: 4) // 拖动中去阴影：纯色键走合成器，不重绘
         .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .gesture(menuGesture)
         .accessibilityElement(children: .ignore)
@@ -344,17 +344,16 @@ struct HGCapsuleCluster: View {
                         withTransaction(tx) { expanded = false }
                     }
                 }
-                if dragArmed {
-                    drag.set(clampedOffset(CGSize(width: Self.effective(v.translation.width),
-                                                  height: Self.effective(v.translation.height))))
-                }
+                // 直跟：位移 = 手指位移原样（钳屏边），第一像素就 1:1；
+                // 3pt 阈值只分类点按/拖动，不再扣成恒定滞后（旧 effective 衰减滞后）
+                drag.set(clampedOffset(v.translation))
             }
             .onEnded { v in
                 let held = pressStart.map { Date().timeIntervalSince($0) } ?? 0
                 pressStart = nil
+                if !dragArmed { drag.set(.zero) } // 点按微动回原位
                 if dragArmed {
-                    snap(predicted: CGSize(width: Self.effective(v.predictedEndTranslation.width),
-                                           height: Self.effective(v.predictedEndTranslation.height)),
+                    snap(predicted: v.predictedEndTranslation,
                          velocity: CGSize(width: (v.predictedEndTranslation.width - v.translation.width) / 0.3,
                                           height: (v.predictedEndTranslation.height - v.translation.height) / 0.3))
                 } else if held < 0.35 {
@@ -362,13 +361,6 @@ struct HGCapsuleCluster: View {
                 }
                 dragArmed = false
             }
-    }
-
-    /// 过阈值有效位移（Meowdeo DYDragFollow 同款）：起步连续不跳，滞后指数衰减，拖远 1:1
-    private static func effective(_ t: CGFloat, threshold: CGFloat = 3) -> CGFloat {
-        let a = abs(t); guard a > threshold else { return 0 }
-        let lag = threshold * CGFloat(exp(-Double(a - threshold) / 24))
-        return (t < 0 ? -1 : 1) * (a - lag)
     }
 
     /// 拖动时把键中心夹在屏幕内（四边留边距，不出屏）
