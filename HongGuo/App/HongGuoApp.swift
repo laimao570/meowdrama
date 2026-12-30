@@ -274,6 +274,7 @@ struct HGCapsuleCluster: View {
             if expanded { tabKeys }
             menuKey
         }
+        .hgGlassGroup(spacing: gap)
         .offset(drag.offset)
     }
 
@@ -289,7 +290,7 @@ struct HGCapsuleCluster: View {
             } label: {
                 keyLabel(icon: selection == t ? t.icon + ".fill" : t.icon, title: t.rawValue, on: selection == t)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HGPressStyle())
             .offset(x: dx)
             // 只给入场动画、退场立即消失：拖动开始时功能键不留淡出尾巴，不拖残影
             .transition(.asymmetric(
@@ -314,7 +315,7 @@ struct HGCapsuleCluster: View {
         }
         .foregroundStyle(.white)
         .frame(width: keyW, height: keyH)
-        .background(Self.blue, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .hgClearGlass(radius: 26, tint: Self.blue)
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
             .strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
         .shadow(color: Self.blue.opacity(drag.offset == .zero ? 0.35 : 0), radius: drag.offset == .zero ? 10 : 0, y: 4) // 拖动中去阴影：纯色键走合成器，不重绘
