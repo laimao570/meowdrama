@@ -28,6 +28,7 @@ enum HGTheme {
     static let settingOrange = Color(uiColor: .systemOrange)
     static let settingGreen = Color(uiColor: .systemGreen)
     static let settingRed = Color(uiColor: .systemRed)
+    static let deepBlue = Color(red: 27/255, green: 47/255, blue: 93/255) // #1B2F5D 启动兜底
     static let radius: CGFloat = 10
     static let radiusSmall: CGFloat = 6
 
@@ -119,5 +120,29 @@ struct HGErrorView: View {
             Button("重试", action: retry).buttonStyle(.bordered).tint(HGTheme.accent)
         }
         .padding(32).frame(maxWidth: .infinity)
+    }
+}
+
+// 赖猫软件源 1.1.0 液态玻璃标准：原生 clear glass、极清通透、彩色光晕；旧系统非玻璃退路（不拿磨砂冒充）
+extension View {
+    @ViewBuilder func hgClearGlass(radius: CGFloat, tint: Color? = nil, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            let glass = tint.map { Glass.clear.tint($0) } ?? .clear
+            self.glassEffect(interactive ? glass.interactive() : glass, in: .rect(cornerRadius: radius))
+                .shadow(color: (tint ?? HGTheme.deepBlue).opacity(0.45), radius: 14, y: 4)
+        } else {
+            self.background((tint ?? HGTheme.deepBlue).opacity(0.28), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 1))
+        }
+    }
+    @ViewBuilder func hgGlassGroup(spacing: CGFloat = 6) -> some View {
+        if #available(iOS 26.0, *) { GlassEffectContainer(spacing: spacing) { self } } else { self }
+    }
+}
+struct HGPressStyle: ButtonStyle { // button-states: 按下缩放 0.97 + 变暗，禁用变淡
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }

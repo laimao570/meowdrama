@@ -1012,9 +1012,9 @@ extension View {
     @ViewBuilder func hgGlassPill(_ radius: CGFloat = 12, tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                self.glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: radius))
+                self.glassEffect(.clear.tint(tint).interactive(), in: .rect(cornerRadius: radius))
             } else {
-                self.glassEffect(.regular.interactive(), in: .rect(cornerRadius: radius))
+                self.glassEffect(.clear.interactive(), in: .rect(cornerRadius: radius))
             }
         } else {
             self.background(tint ?? .clear, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
