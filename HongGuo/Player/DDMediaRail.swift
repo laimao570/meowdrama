@@ -30,9 +30,9 @@ extension View {
     func ddGlassCircle(_ tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                self.foregroundStyle(.primary).glassEffect(.regular.tint(tint.opacity(0.22)).interactive(), in: .circle)
+                self.foregroundStyle(.primary).glassEffect(.clear.tint(tint.opacity(0.35)).interactive(), in: .circle)
             } else {
-                self.foregroundStyle(.primary).glassEffect(.regular.interactive(), in: .circle)
+                self.foregroundStyle(.primary).glassEffect(.clear.interactive(), in: .circle)
             }
         } else {
             self.foregroundStyle(.primary)
@@ -45,7 +45,7 @@ extension View {
     @ViewBuilder
     func ddGlassCapsule() -> some View {
         if #available(iOS 26.0, *) {
-            self.foregroundStyle(.primary).glassEffect(.regular.interactive(), in: .capsule)
+            self.foregroundStyle(.primary).glassEffect(.clear.interactive(), in: .capsule)
         } else {
             self.foregroundStyle(.primary).background(.ultraThinMaterial, in: Capsule())
         }
