@@ -36,7 +36,7 @@
 
 支持 iOS / iPadOS **18.4 及以上**。Meowdrama 没有上架 App Store，安装包是**未签名 IPA**，需要用自己的证书签名安装。
 
-最新版本 **1.1.9**（build 20），在 [Releases](https://github.com/laimao570/meowdrama/releases) 下载 `Meowdrama-1.1.9-unsigned.ipa`（Release 标题「Meowdrama 1.1.9」，旧版本保留）。1.1.9 更新：优化液态玻璃效果。或添加软件源后在签名工具里安装 / 更新：
+最新版本 **1.2.0**，在 [Releases](https://github.com/laimao570/meowdrama/releases) 下载 `Meowdrama-1.2.0-unsigned.ipa`（Release 标题「Meowdrama 1.2.0」，旧版本保留），或添加软件源后在签名工具里安装 / 更新：
 
 | 软件源 | 地址 |
 | --- | --- |
