@@ -1,7 +1,9 @@
 // 检查有没有新版本，并拉取更新说明。检查更新指向 Meowdrama自己的仓库 laimao570/meowdrama（公开，GPL-3.0）：
-// 版本号：读仓库 docs/source/meowdrama-github.json（软件源，发版时同步，只留最新版）的 apps[0].version。
-// 更新说明：读仓库 docs/releases/vX.Y.Z.md，读不到退回软件源里的 versionDescription。
-// 更新方式：打开 GitHub Release 下载未签名 IPA，用自己的证书签名安装；问题反馈走 GitHub Issues。
+// 主源：GitHub Releases API 的 releases/latest——版本号、更新说明、IPA 直链一次拿全，不依赖发版时
+//       手工同步软件源 json（本地树 docs/source/meowdrama-github.json 曾停在 1.1.3、App 已 1.1.9，同步漏了就永远查不到新版）。
+// 兜底：主源连不上时退回仓库 docs/source/meowdrama-github.json 的 apps[0]（version / downloadURL / versionDescription），
+//       更新说明再读 docs/releases/vX.Y.Z.md，读不到用 versionDescription。
+// 更新方式：打开 IPA 直链（没有直链则打开 Release 页）下载未签名 IPA，用自己的证书签名安装；问题反馈走 GitHub Issues。
 // （取源核心热更新仍保留原通道，见 HGCoreUpdater。）
 import Foundation
 import UIKit
@@ -10,8 +12,9 @@ struct HGUpdate: Equatable, Identifiable {
     let version: String        // 1.0.0（不带 v）
     let tag: String            // v1.0.0
     var notes: String          // Markdown 更新说明，可能为空
+    var downloadURL: URL? = nil   // IPA 直链（Release 附件 / 软件源 downloadURL），没有则开 Release 页
+    var pageURL: URL = HGUpdateChecker.updatePage   // 该版本的 Release 页
     var id: String { tag }
-    var pageURL: URL { HGUpdateChecker.updatePage }
 }
 
 enum HGUpdateChecker {
@@ -62,10 +65,16 @@ enum HGUpdateChecker {
         return URLSession(configuration: cfg)
     }
 
-    private static func request(_ url: URL) -> URLRequest {
+    private static func request(_ url: URL, accept: String? = nil) -> URLRequest {
         var req = URLRequest(url: url, timeoutInterval: 12)
         req.setValue("meowdrama-iOS", forHTTPHeaderField: "User-Agent")
+        if let accept { req.setValue(accept, forHTTPHeaderField: "Accept") }
         return req
+    }
+
+    private static func httpsURL(_ raw: Any?) -> URL? {
+        guard let s = raw as? String, let u = URL(string: s), u.scheme == "https" else { return nil }
+        return u
     }
 
     /// 远端最新版（含更新说明）
@@ -85,6 +94,31 @@ enum HGUpdateChecker {
             """)
         }
         #endif
+        if let remote = try? await latestFromGitHub() { return remote }
+        return try await latestFromSource()
+    }
+
+    /// 主源：GitHub 最新 Release（tag / 说明 / IPA 附件直链）
+    private static func latestFromGitHub() async throws -> HGUpdate {
+        guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else { throw Failure.network }
+        let (data, resp) = try await session.data(for: request(url, accept: "application/vnd.github+json"))
+        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawTag = obj["tag_name"] as? String else { throw Failure.network }
+        let ver = rawTag.hasPrefix("v") || rawTag.hasPrefix("V") ? String(rawTag.dropFirst()) : rawTag
+        guard ver.first?.isNumber == true else { throw Failure.noRelease }
+        let tag = "v" + ver
+        let assets = obj["assets"] as? [[String: Any]] ?? []
+        let ipa = assets.first { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".ipa") }
+        let body = (obj["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return HGUpdate(version: ver, tag: tag,
+                        notes: body.isEmpty ? await notes(for: tag) : body,
+                        downloadURL: httpsURL(ipa?["browser_download_url"]),
+                        pageURL: httpsURL(obj["html_url"]) ?? URL(string: "https://github.com/\(repo)/releases/tag/\(tag)") ?? updatePage)
+    }
+
+    /// 兜底源：仓库里的软件源 json（发版同步，只留最新版）
+    private static func latestFromSource() async throws -> HGUpdate {
         guard let url = URL(string: "\(distBase)/docs/source/meowdrama-github.json") else { throw Failure.network }
         let data: Data
         do {
@@ -97,7 +131,10 @@ enum HGUpdateChecker {
               let ver = app["version"] as? String, ver.first?.isNumber == true else { throw Failure.noRelease }
         let tag = "v" + ver
         let fallback = app["versionDescription"] as? String ?? ""
-        return HGUpdate(version: ver, tag: tag, notes: await notes(for: tag, fallback: fallback))
+        return HGUpdate(version: ver, tag: tag,
+                        notes: await notes(for: tag, fallback: fallback),
+                        downloadURL: httpsURL(app["downloadURL"]),
+                        pageURL: URL(string: "https://github.com/\(repo)/releases/tag/\(tag)") ?? updatePage)
     }
 
     /// 更新说明：仓库 docs/releases/<tag>.md → 软件源里的纯文本说明
