@@ -19,7 +19,7 @@ struct HGUpdateSheet: View {
                     } else {
                         HGMarkdownView(markdown: update.notes)
                     }
-                    Text("点下面按钮去 GitHub Release 下载未签名 IPA，用自己的证书签名安装；覆盖安装观看记录和收藏会保留。")
+                    Text("点「去下载更新」下载未签名 IPA（没有直链时会打开 GitHub Release 页），用自己的证书签名安装；覆盖安装观看记录和收藏会保留。")
                         .font(.footnote).foregroundStyle(HGTheme.textTertiary)
                         .padding(.top, 4)
                 }
@@ -49,16 +49,26 @@ struct HGUpdateSheet: View {
     private var actions: some View {
         VStack(spacing: 8) {
             Button {
-                onClose(); dismiss(); openURL(update.pageURL)
+                onClose(); dismiss(); openURL(update.downloadURL ?? update.pageURL)
             } label: {
-                Text("去下载更新").fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Text("去下载更新").fontWeight(.semibold).foregroundStyle(HGTheme.textPrimary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 13)
+                    .hgClearGlass(radius: 14, tint: HGTheme.accent)
             }
-            .buttonStyle(.borderedProminent).tint(HGTheme.accent)
+            .buttonStyle(HGPressStyle())
             .accessibilityIdentifier("hg.update.open")
-            Button("以后再说") { onClose(); dismiss() }
-                .foregroundStyle(HGTheme.textSecondary)
-                .accessibilityIdentifier("hg.update.later")
+            HStack(spacing: 24) {
+                Button("以后再说") { onClose(); dismiss() }
+                    .foregroundStyle(HGTheme.textSecondary)
+                    .accessibilityIdentifier("hg.update.later")
+                Button("查看发布页") { openURL(update.pageURL) }
+                    .foregroundStyle(HGTheme.textSecondary)
+                    .accessibilityIdentifier("hg.update.page")
+            }
+            .font(.subheadline)
+            .padding(.vertical, 4)
         }
+        .hgGlassGroup()
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
         .background(HGTheme.background)
     }
@@ -159,6 +169,7 @@ struct HGAboutScreen: View {
     private enum CheckState: Equatable { case idle, checking, upToDate(String), failed(String) }
     @State private var state: CheckState = .idle
     @State private var found: HGUpdate?
+    @State private var didAutoCheck = false
     @Environment(\.openURL) private var openURL
 
     /// 开源致谢：名称、仓库、协议、用在哪
@@ -199,7 +210,7 @@ struct HGAboutScreen: View {
             .listRowBackground(HGTheme.groupedRow)
 
             Section {
-                Button { Task { await check() } } label: {
+                Button { Task { await check(auto: false) } } label: {
                     HGSettingRow(icon: "arrow.triangle.2.circlepath", tint: HGTheme.settingBlue, title: "检查更新") {
                         switch state {
                         case .idle: EmptyView()
@@ -264,13 +275,19 @@ struct HGAboutScreen: View {
         .navigationTitle("关于")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $found) { HGUpdateSheet(update: $0) }
+        .task {
+            // 进关于页自动查一次：有新版直接弹说明，无新版显示已是最新，失败静默不打扰
+            guard !didAutoCheck else { return }
+            didAutoCheck = true
+            await check(auto: true)
+        }
     }
 
     private var link: some View {
         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(HGTheme.textTertiary)
     }
 
-    private func check() async {
+    private func check(auto: Bool) async {
         state = .checking
         do {
             let remote = try await HGUpdateChecker.latest()
@@ -280,7 +297,8 @@ struct HGAboutScreen: View {
                 state = .upToDate(HGUpdateChecker.currentVersion)
             }
         } catch {
-            state = .failed(error.localizedDescription)
+            // 自动检查失败静默；手动点「检查更新」才把失败原因显示在行尾
+            state = auto ? .idle : .failed(error.localizedDescription)
         }
     }
 }
